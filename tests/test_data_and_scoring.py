@@ -2,7 +2,7 @@ import numpy as np
 import pytest
 
 from aae import load_config
-from aae.data import machine_ids, test_files, train_files
+from aae.data import machine_ids, labelled_test_files, train_files
 from aae.evaluate import evaluate, markdown_table
 from aae.scoring import auc_pauc, file_score
 
@@ -10,7 +10,7 @@ from aae.scoring import auc_pauc, file_score
 def test_file_lists(fake_machine):
     assert len(train_files(fake_machine)) == 3
     assert machine_ids(fake_machine) == ["id_00", "id_02"]
-    files, labels = test_files(fake_machine, "id_02")
+    files, labels = labelled_test_files(fake_machine, "id_02")
     assert labels == [0, 0, 1, 1]
     assert all("id_02" in f for f in files)
 

@@ -26,7 +26,7 @@ def machine_ids(machine_dir):
     return sorted(ids)
 
 
-def test_files(machine_dir, machine_id):
+def labelled_test_files(machine_dir, machine_id):
     """Test files of one machine ID and their labels (0 normal, 1 anomaly)."""
     test_dir = Path(machine_dir, "test")
     normal = sorted(str(p) for p in test_dir.glob(f"normal_{machine_id}_*.wav"))

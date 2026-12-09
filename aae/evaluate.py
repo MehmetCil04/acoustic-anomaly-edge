@@ -13,7 +13,7 @@ from pathlib import Path
 import numpy as np
 
 from aae import load_config
-from aae.data import machine_ids, test_files
+from aae.data import machine_ids, labelled_test_files
 from aae.features import file_to_vectors
 from aae.reference import BASELINE
 from aae.scoring import auc_pauc, file_score
@@ -23,7 +23,7 @@ def evaluate(machine_dir, reconstruct, feature_cfg, max_fpr=0.1):
     """Return {machine_id: {"auc", "pauc", "n_normal", "n_anomaly"}} plus an "average" entry."""
     res = {}
     for mid in machine_ids(machine_dir):
-        files, labels = test_files(machine_dir, mid)
+        files, labels = labelled_test_files(machine_dir, mid)
         scores = [file_score(file_to_vectors(f, **feature_cfg), reconstruct) for f in files]
         auc, pauc = auc_pauc(labels, scores, max_fpr=max_fpr)
         res[mid] = {
