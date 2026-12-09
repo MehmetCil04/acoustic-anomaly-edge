@@ -1,0 +1,27 @@
+# Same values as the official DCASE 2020 Task 2 baseline (baseline.yaml).
+data_dir: data/dev_data
+model_dir: models
+result_dir: results
+
+machines: [fan, pump]
+
+feature:
+  n_mels: 128
+  frames: 5
+  n_fft: 1024
+  hop_length: 512
+  power: 2.0
+
+model:
+  hidden: 128
+  n_hidden: 4
+  bottleneck: 8
+
+fit:
+  epochs: 100
+  batch_size: 512
+  validation_split: 0.1
+  shuffle: true
+  seed: 0
+
+max_fpr: 0.1

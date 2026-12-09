@@ -1,0 +1,44 @@
+name: baseline
+
+# Reproduce the DCASE 2020 Task 2 baseline on the real development data.
+# Started by hand because it downloads ~2.4 GB and trains for a long time.
+on:
+  workflow_dispatch:
+    inputs:
+      epochs:
+        description: Training epochs (official baseline uses 100)
+        default: "100"
+
+jobs:
+  train-eval:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        machine: [fan, pump]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements-train.txt
+
+      - name: Cache the dataset zip
+        uses: actions/cache@v4
+        with:
+          path: data/zips/dev_data_${{ matrix.machine }}.zip
+          key: dcase2020-dev-${{ matrix.machine }}-v1
+
+      - run: scripts/download_dev_data.sh ${{ matrix.machine }}
+      - run: python -m aae.train --machine ${{ matrix.machine }} --epochs ${{ inputs.epochs }}
+      - run: python -m aae.evaluate --machine ${{ matrix.machine }}
+      - run: cat results/${{ matrix.machine }}.md >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: baseline-${{ matrix.machine }}
+          path: |
+            models/
+            results/
