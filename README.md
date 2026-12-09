@@ -4,13 +4,13 @@ Detecting abnormal machine sounds (fans and pumps) with a small autoencoder that
 
 The model learns what a healthy machine sounds like from normal recordings only. A sound it cannot reconstruct well gets a high anomaly score. This is the audio version of [esp32-edge-ai-predictive-maintenance](https://github.com/MehmetCil04/esp32-edge-ai-predictive-maintenance), which does the same with vibration data.
 
-> **Status: work in progress (phase 1).** The float baseline pipeline is in place. Measured results, the int8 TFLite model and the ESP32-S3 firmware are coming next. The results table below will only be filled with numbers from real runs.
+> **Status: work in progress (phase 1).** The float baseline is reproduced on the real data (table below). The int8 TFLite model and the ESP32-S3 firmware are coming next.
 
 ## Phase 1 plan
 
 | Step | State |
 |---|---|
-| Reproduce the DCASE 2020 Task 2 baseline for fan and pump | pipeline ready, first run pending |
+| Reproduce the DCASE 2020 Task 2 baseline for fan and pump | done |
 | Smaller model + int8 TFLite conversion | to do |
 | ESP32-S3 firmware (PlatformIO, TFLite Micro) built in CI | to do |
 | Python ↔ TFLite Micro (host C++) score parity test | to do |
@@ -32,12 +32,27 @@ The dataset is licensed **CC BY-NC-SA 4.0** (non-commercial, share-alike). It is
 
 ## Results
 
-Official baseline on the development set (mean of 10 runs, from the [DCASE task page](https://dcase.community/challenge2020/task-unsupervised-detection-of-anomalous-sounds)); this repo's own numbers will be added next to them after the first full run.
+Development set, AUC / pAUC in percent. "Official" is the mean of 10 runs from the [DCASE task page](https://dcase.community/challenge2020/task-unsupervised-detection-of-anomalous-sounds); "this repo" is one run of the `baseline` workflow (100 epochs, CPU, GitHub Actions run 48361826677). Run-to-run spread of the official baseline is about 0.5–2 points per machine ID.
 
-| Machine | Official AUC | Official pAUC | This repo, float | This repo, int8 |
+| Machine | Official AUC | Official pAUC | This repo, float AUC | This repo, float pAUC | int8 |
+|---|---|---|---|---|---|
+| fan | 65.83 | 52.45 | 66.52 | 52.42 | pending |
+| pump | 72.89 | 59.99 | 73.06 | 60.35 | pending |
+
+Per machine ID:
+
+| Machine ID | AUC | pAUC | Official AUC | Official pAUC |
 |---|---|---|---|---|
-| fan | 65.83 % | 52.45 % | pending | pending |
-| pump | 72.89 % | 59.99 % | pending | pending |
+| fan id_00 | 55.01 | 49.45 | 54.41 | 49.37 |
+| fan id_02 | 74.87 | 54.96 | 73.40 | 54.81 |
+| fan id_04 | 63.17 | 53.25 | 61.61 | 53.26 |
+| fan id_06 | 73.02 | 52.03 | 73.92 | 52.35 |
+| pump id_00 | 67.66 | 58.04 | 67.15 | 56.74 |
+| pump id_02 | 62.04 | 59.08 | 61.53 | 58.10 |
+| pump id_04 | 87.34 | 64.32 | 88.33 | 67.10 |
+| pump id_06 | 75.22 | 59.96 | 74.55 | 58.02 |
+
+Training data: fan 3,675 clips (1,135,575 vectors), pump 3,349 clips (1,034,841 vectors). Training took 88 min (fan) and 81 min (pump) on a 2-core runner.
 
 ## Run it
 
