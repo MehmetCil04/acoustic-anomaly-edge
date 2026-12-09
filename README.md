@@ -32,7 +32,7 @@ The dataset is licensed **CC BY-NC-SA 4.0** (non-commercial, share-alike). It is
 
 ## Results
 
-Development set, AUC / pAUC in percent. "Official" is the mean of 10 runs from the [DCASE task page](https://dcase.community/challenge2020/task-unsupervised-detection-of-anomalous-sounds); "this repo" is one run of the `baseline` workflow (100 epochs, CPU, GitHub Actions run 48361826677). Run-to-run spread of the official baseline is about 0.5–2 points per machine ID.
+Development set, AUC / pAUC in percent. "Official" is the mean of 10 runs from the [DCASE task page](https://dcase.community/challenge2020/task-unsupervised-detection-of-anomalous-sounds); "this repo" is one run of the `baseline` workflow (100 epochs, CPU, GitHub Actions run 48361826677). The official standard deviation across runs is 0.1–2.4 points per machine ID.
 
 | Machine | Official AUC | Official pAUC | This repo, float AUC | This repo, float pAUC | int8 |
 |---|---|---|---|---|---|
