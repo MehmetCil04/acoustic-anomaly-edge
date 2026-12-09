@@ -26,3 +26,15 @@ def test_train_one_epoch_and_score(fake_machine, tmp_path):
     model = tf.keras.models.load_model(tmp_path / "model_fan.keras")
     x = np.random.default_rng(0).standard_normal((10, 640)).astype(np.float32)
     assert np.isfinite(file_score(x, keras_reconstructor(model)))
+
+
+def test_batches_cover_every_row_once_per_epoch():
+    from aae.train import Batches
+
+    x = np.arange(10, dtype=np.float32).reshape(10, 1)
+    ds = Batches(x, 4, np.random.default_rng(0))
+    assert len(ds) == 3
+    for _ in range(2):
+        rows = np.concatenate([ds[i][0][:, 0] for i in range(len(ds))])
+        assert sorted(rows) == list(range(10))
+        ds.on_epoch_end()

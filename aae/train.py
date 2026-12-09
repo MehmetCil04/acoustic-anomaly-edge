@@ -16,6 +16,36 @@ from aae.features import files_to_vectors
 from aae.model import build_autoencoder
 
 
+def Batches(x, batch_size, rng=None):
+    """Keras PyDataset yielding (batch, batch) from x without copying x.
+
+    With an rng, the order is reshuffled at the start of every epoch.
+    """
+    from tensorflow import keras
+
+    class _Batches(keras.utils.PyDataset):
+        def __init__(self):
+            super().__init__()
+            self.order = np.arange(len(x))
+            self.on_epoch_end()
+
+        def __len__(self):
+            return -(-len(x) // batch_size)
+
+        def __getitem__(self, i):
+            idx = self.order[i * batch_size : (i + 1) * batch_size]
+            if rng is not None:
+                idx = np.sort(idx)  # sorted fancy indexing reads memory faster
+            b = x[idx]
+            return b, b
+
+        def on_epoch_end(self):
+            if rng is not None:
+                rng.shuffle(self.order)
+
+    return _Batches()
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--machine", required=True)
@@ -46,16 +76,16 @@ def main(argv=None):
     model.compile(optimizer="adam", loss="mean_squared_error")
     model.summary()
 
+    # Like Keras' validation_split: the last fraction (before shuffling) is held
+    # out. Both parts are views of x and batches are cut on the fly, so the
+    # ~2.5 GB feature array is never copied (a copy ran a 7 GB runner out of memory).
+    n_val = int(len(x) * fit["validation_split"])
+    rng = np.random.default_rng(fit["seed"])
+    train = Batches(x[: len(x) - n_val], fit["batch_size"], rng if fit["shuffle"] else None)
+    val = Batches(x[len(x) - n_val :], fit["batch_size"])
+
     t0 = time.time()
-    hist = model.fit(
-        x,
-        x,
-        epochs=fit["epochs"],
-        batch_size=fit["batch_size"],
-        shuffle=fit["shuffle"],
-        validation_split=fit["validation_split"],
-        verbose=2,
-    )
+    hist = model.fit(train, validation_data=val, epochs=fit["epochs"], verbose=2)
     train_s = time.time() - t0
 
     path = model_dir / f"model_{args.machine}.keras"
