@@ -1,13 +1,24 @@
-name: baseline
+name: train-eval
 
-# Reproduce the DCASE 2020 Task 2 baseline on the real development data.
+# Train (or reuse) an autoencoder variant on the real DCASE 2020 Task 2 data,
+# convert it to int8 TFLite and score both versions.
 # Started by hand because it downloads ~2.4 GB and trains for a long time.
 on:
   workflow_dispatch:
     inputs:
+      variant:
+        description: Model variant from config.yaml (baseline or small)
+        default: small
       epochs:
         description: Training epochs (official baseline uses 100)
         default: "100"
+      reuse_run:
+        description: Optional run id whose baseline-<machine> artifact holds a trained baseline model (skips training)
+        default: ""
+
+permissions:
+  contents: read
+  actions: read
 
 jobs:
   train-eval:
@@ -17,6 +28,9 @@ jobs:
       fail-fast: false
       matrix:
         machine: [fan, pump]
+    env:
+      M: ${{ matrix.machine }}
+      V: ${{ inputs.variant }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -31,14 +45,36 @@ jobs:
           path: data/zips/dev_data_${{ matrix.machine }}.zip
           key: dcase2020-dev-${{ matrix.machine }}-v1
 
-      - run: scripts/download_dev_data.sh ${{ matrix.machine }}
-      - run: python -m aae.train --machine ${{ matrix.machine }} --epochs ${{ inputs.epochs }}
-      - run: python -m aae.evaluate --machine ${{ matrix.machine }}
-      - run: cat results/${{ matrix.machine }}.md >> "$GITHUB_STEP_SUMMARY"
+      - run: scripts/download_dev_data.sh "$M"
+
+      - name: Reuse a trained model
+        if: inputs.reuse_run != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: baseline-${{ matrix.machine }}
+          run-id: ${{ inputs.reuse_run }}
+          github-token: ${{ github.token }}
+          path: previous
+      - if: inputs.reuse_run != ''
+        run: |
+          mkdir -p models
+          src=$(ls previous/models/model_${M}*.keras | head -1)
+          cp "$src" "models/model_${M}_${V}.keras"
+          cp previous/models/train_${M}*.json "models/train_${M}_${V}.json"
+
+      - if: inputs.reuse_run == ''
+        run: python -m aae.train --machine "$M" --variant "$V" --epochs ${{ inputs.epochs }}
+
+      - run: python -m aae.quantize --machine "$M" --variant "$V"
+      - run: python -m aae.evaluate --machine "$M" --variant "$V"
+      - run: python -m aae.evaluate --machine "$M" --variant "$V" --int8
+      - run: |
+          cat results/${M}_${V}_float.md results/${M}_${V}_int8.md >> "$GITHUB_STEP_SUMMARY"
+          cat models/model_${M}_${V}_int8.json >> "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/upload-artifact@v4
         with:
-          name: baseline-${{ matrix.machine }}
+          name: ${{ inputs.variant }}-${{ matrix.machine }}
           path: |
             models/
             results/

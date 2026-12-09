@@ -1,9 +1,10 @@
 """Score the test set of one machine type and report AUC / pAUC per machine ID.
 
-    python -m aae.evaluate --machine fan
+    python -m aae.evaluate --machine fan [--variant small] [--int8]
 
-Writes results/<machine>.json and prints a Markdown table next to the
-official baseline numbers.
+Scores the Keras model, or with --int8 the int8 TFLite model, writes
+results/<machine>_<variant>_<float|int8>.json/.md and prints a Markdown
+table next to the official baseline numbers.
 """
 
 import argparse
@@ -40,10 +41,10 @@ def evaluate(machine_dir, reconstruct, feature_cfg, max_fpr=0.1):
     return res
 
 
-def markdown_table(machine, res):
+def markdown_table(machine, res, title=None):
     ref = BASELINE.get(machine, {})
     lines = [
-        f"### {machine}",
+        f"### {title or machine}",
         "",
         "| Machine ID | AUC | pAUC | Official AUC | Official pAUC |",
         "|---|---|---|---|---|",
@@ -58,28 +59,41 @@ def markdown_table(machine, res):
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--machine", required=True)
+    ap.add_argument("--variant", default="baseline")
+    ap.add_argument("--int8", action="store_true", help="score the int8 TFLite model")
     ap.add_argument("--config")
     ap.add_argument("--data-dir")
-    ap.add_argument("--model")
+    ap.add_argument("--model-dir")
     ap.add_argument("--result-dir")
     args = ap.parse_args(argv)
 
     cfg = load_config(args.config)
     data_dir = Path(args.data_dir or cfg["data_dir"])
-    model_path = Path(args.model or Path(cfg["model_dir"]) / f"model_{args.machine}.keras")
+    model_dir = Path(args.model_dir or cfg["model_dir"])
     result_dir = Path(args.result_dir or cfg["result_dir"])
     result_dir.mkdir(parents=True, exist_ok=True)
+    stem = f"model_{args.machine}_{args.variant}"
+    kind = "int8" if args.int8 else "float"
 
-    from tensorflow import keras
+    if args.int8:
+        from aae.quantize import tflite_reconstructor
 
-    from aae.model import keras_reconstructor
+        model_path = model_dir / f"{stem}_int8.tflite"
+        reconstruct = tflite_reconstructor(model_path)
+    else:
+        from tensorflow import keras
 
-    model = keras.models.load_model(model_path)
-    res = evaluate(data_dir / args.machine, keras_reconstructor(model), cfg["feature"], cfg["max_fpr"])
-    out = {"machine": args.machine, "model": str(model_path), "variant": "float32", "results": res}
-    (result_dir / f"{args.machine}.json").write_text(json.dumps(out, indent=1))
-    table = markdown_table(args.machine, res)
-    (result_dir / f"{args.machine}.md").write_text(table + "\n")
+        from aae.model import keras_reconstructor
+
+        model_path = model_dir / f"{stem}.keras"
+        reconstruct = keras_reconstructor(keras.models.load_model(model_path))
+
+    res = evaluate(data_dir / args.machine, reconstruct, cfg["feature"], cfg["max_fpr"])
+    out = {"machine": args.machine, "variant": args.variant, "kind": kind, "model": str(model_path), "results": res}
+    name = f"{args.machine}_{args.variant}_{kind}"
+    (result_dir / f"{name}.json").write_text(json.dumps(out, indent=1))
+    table = markdown_table(args.machine, res, title=f"{args.machine} · {args.variant} · {kind}")
+    (result_dir / f"{name}.md").write_text(table + "\n", encoding="utf-8")
     print(table)
 
 

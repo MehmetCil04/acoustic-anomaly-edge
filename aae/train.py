@@ -1,6 +1,8 @@
 """Train the baseline autoencoder for one machine type.
 
-    python -m aae.train --machine fan [--epochs 100]
+    python -m aae.train --machine fan [--variant small] [--epochs 100]
+
+Saves models/model_<machine>_<variant>.keras and a training log next to it.
 """
 
 import argparse
@@ -49,6 +51,7 @@ def Batches(x, batch_size, rng=None):
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--machine", required=True)
+    ap.add_argument("--variant", default="baseline", help="a key of `models` in config.yaml")
     ap.add_argument("--config")
     ap.add_argument("--data-dir")
     ap.add_argument("--model-dir")
@@ -72,7 +75,7 @@ def main(argv=None):
     x = files_to_vectors(files, cfg["feature"], progress=lambda i, n: print(f"  features {i}/{n}", flush=True))
     print(f"{args.machine}: {len(files)} files -> {x.shape} vectors in {time.time() - t0:.0f} s", flush=True)
 
-    model = build_autoencoder(x.shape[1], **cfg["model"])
+    model = build_autoencoder(x.shape[1], **cfg["models"][args.variant])
     model.compile(optimizer="adam", loss="mean_squared_error")
     model.summary()
 
@@ -88,10 +91,11 @@ def main(argv=None):
     hist = model.fit(train, validation_data=val, epochs=fit["epochs"], verbose=2)
     train_s = time.time() - t0
 
-    path = model_dir / f"model_{args.machine}.keras"
+    path = model_dir / f"model_{args.machine}_{args.variant}.keras"
     model.save(path)
     info = {
         "machine": args.machine,
+        "variant": args.variant,
         "train_files": len(files),
         "train_vectors": int(x.shape[0]),
         "epochs": fit["epochs"],
@@ -100,7 +104,7 @@ def main(argv=None):
         "loss": [float(v) for v in hist.history["loss"]],
         "val_loss": [float(v) for v in hist.history["val_loss"]],
     }
-    (model_dir / f"train_{args.machine}.json").write_text(json.dumps(info, indent=1))
+    (model_dir / f"train_{args.machine}_{args.variant}.json").write_text(json.dumps(info, indent=1))
     print(f"saved {path} ({train_s:.0f} s, final val_loss {np.round(info['val_loss'][-1], 3)})")
 
 

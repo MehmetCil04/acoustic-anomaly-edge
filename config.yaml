@@ -12,10 +12,16 @@ feature:
   hop_length: 512
   power: 2.0
 
-model:
-  hidden: 128
-  n_hidden: 4
-  bottleneck: 8
+# Autoencoder sizes. "baseline" is the official model; "small" is the
+# reduced variant for the microcontroller.
+models:
+  baseline: {hidden: 128, n_hidden: 4, bottleneck: 8}
+  small: {hidden: 64, n_hidden: 2, bottleneck: 8}
+
+# int8 conversion: calibration vectors drawn from this many training files.
+quantize:
+  calibration_files: 200
+  calibration_vectors: 4000
 
 fit:
   epochs: 100

@@ -11,7 +11,7 @@ from aae.scoring import file_score  # noqa: E402
 
 
 def test_same_size_as_official_baseline():
-    m = build_autoencoder(640, **load_config()["model"])
+    m = build_autoencoder(640, **load_config()["models"]["baseline"])
     # Dense 640-128-128-128-128-8-128-128-128-128-640 plus 9 BatchNorm layers.
     assert m.count_params() == 269_992
     assert m.output_shape == (None, 640)
@@ -23,7 +23,7 @@ def test_train_one_epoch_and_score(fake_machine, tmp_path):
     train_main(
         ["--machine", "fan", "--data-dir", str(fake_machine.parent), "--model-dir", str(tmp_path), "--epochs", "1"]
     )
-    model = tf.keras.models.load_model(tmp_path / "model_fan.keras")
+    model = tf.keras.models.load_model(tmp_path / "model_fan_baseline.keras")
     x = np.random.default_rng(0).standard_normal((10, 640)).astype(np.float32)
     assert np.isfinite(file_score(x, keras_reconstructor(model)))
 
@@ -38,3 +38,36 @@ def test_batches_cover_every_row_once_per_epoch():
         rows = np.concatenate([ds[i][0][:, 0] for i in range(len(ds))])
         assert sorted(rows) == list(range(10))
         ds.on_epoch_end()
+
+
+def test_small_variant_size():
+    m = build_autoencoder(640, **load_config()["models"]["small"])
+    assert m.count_params() == 93_096
+
+
+def test_int8_conversion_tracks_float_model(fake_machine, tmp_path):
+    from aae.evaluate import evaluate
+    from aae.features import files_to_vectors
+    from aae.data import train_files
+    from aae.quantize import main as quantize_main, tflite_reconstructor
+    from aae.train import main as train_main
+
+    common = ["--machine", "fan", "--variant", "small", "--data-dir", str(fake_machine.parent), "--model-dir", str(tmp_path)]
+    train_main(common + ["--epochs", "30"])
+    quantize_main(common)
+
+    tfl = tmp_path / "model_fan_small_int8.tflite"
+    assert tfl.read_bytes()[4:8] == b"TFL3"
+    assert tfl.stat().st_size < 150_000
+
+    model = tf.keras.models.load_model(tmp_path / "model_fan_small.keras")
+    feat = load_config()["feature"]
+    x = files_to_vectors(train_files(fake_machine), feat)
+    f = keras_reconstructor(model)(x)
+    q = tflite_reconstructor(tfl)(x)
+    assert q.shape == f.shape
+    # int8 output should stay close to the float output relative to its spread.
+    assert np.sqrt(np.mean((q - f) ** 2)) < 0.1 * np.std(f)
+
+    res = evaluate(fake_machine, tflite_reconstructor(tfl), feat)
+    assert 0.0 <= res["average"]["auc"] <= 1.0
