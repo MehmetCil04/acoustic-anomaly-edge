@@ -129,8 +129,8 @@ int main(int argc, char** argv) {
     std::printf("clip %d: score TFLM %.6f, Python %.6f, relative difference %.2e\n", c, score, ref_scores[c], rel);
     if (rel > 1e-4) ok = false;
   }
-  std::printf("int8 outputs: %zu compared, %ld differ, largest difference %d LSB (allowed %d)\n",
-              n * dim, mismatches, worst, max_lsb);
+  std::printf("int8 outputs: %zu compared, %ld differ (%.2f %%), largest difference %d LSB (allowed %d)\n",
+              n * dim, mismatches, 100.0 * mismatches / (n * dim), worst, max_lsb);
   if (worst > max_lsb) ok = false;
   std::printf("%s\n", ok ? "PARITY OK" : "PARITY FAILED");
   return ok ? 0 : 1;
