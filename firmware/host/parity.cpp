@@ -18,8 +18,12 @@
 #include <vector>
 
 #include "../src/scorer.h"
+// Current TFLM keeps the schema under micro/; the ESP32 library's older copy does not.
+#if __has_include("tensorflow/lite/micro/schema/schema_generated.h")
+#include "tensorflow/lite/micro/schema/schema_generated.h"
+#else
 #include "tensorflow/lite/schema/schema_generated.h"
-#include "tensorflow/lite/schema/schema_utils.h"
+#endif
 
 namespace {
 
@@ -38,6 +42,13 @@ std::vector<T> read_file(const std::string& path) {
 
 constexpr size_t kArenaSize = 32 * 1024;
 alignas(16) uint8_t g_arena[kArenaSize];
+
+// Operator codes above 127 live in builtin_code, older ones in the
+// deprecated int8 field; the larger of the two is the real one.
+tflite::BuiltinOperator builtin_code(const tflite::OperatorCode* oc) {
+  const auto deprecated = static_cast<tflite::BuiltinOperator>(oc->deprecated_builtin_code());
+  return oc->builtin_code() > deprecated ? oc->builtin_code() : deprecated;
+}
 
 }  // namespace
 
@@ -59,7 +70,7 @@ int main(int argc, char** argv) {
   std::map<std::string, int> ops;
   const auto* sg = m->subgraphs()->Get(0);
   for (const auto* op : *sg->operators()) {
-    ops[tflite::EnumNameBuiltinOperator(tflite::GetBuiltinCode(m->operator_codes()->Get(op->opcode_index())))]++;
+    ops[tflite::EnumNameBuiltinOperator(builtin_code(m->operator_codes()->Get(op->opcode_index())))]++;
   }
   std::printf("operators:");
   for (const auto& kv : ops) std::printf(" %s x%d", kv.first.c_str(), kv.second);
