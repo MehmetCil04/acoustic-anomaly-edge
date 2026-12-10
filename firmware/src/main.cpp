@@ -63,7 +63,8 @@ bool setup_model() {
   resolver.AddAdd();
   resolver.AddMul();
 
-  static tflite::MicroInterpreter interp(model, resolver, g_arena, kArenaSize);
+  static tflite::MicroInterpreter interp(model, resolver, g_arena, kArenaSize,
+                                         /*error_reporter=*/nullptr);
   g_interp = &interp;
   if (g_interp->AllocateTensors() != kTfLiteOk) {
     Serial.println("AllocateTensors failed (missing op or arena too small)");
