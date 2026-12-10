@@ -4,7 +4,7 @@ Detecting abnormal machine sounds (fans and pumps) with a small autoencoder that
 
 The model learns what a healthy machine sounds like from normal recordings only. A sound it cannot reconstruct well gets a high anomaly score. This is the audio version of [esp32-edge-ai-predictive-maintenance](https://github.com/MehmetCil04/esp32-edge-ai-predictive-maintenance), which does the same with vibration data.
 
-> **Status: work in progress (phase 1).** The float baseline is reproduced on the real data, and both the official-size and a smaller model are converted to full-integer int8 TFLite (tables below). The ESP32-S3 firmware with the int8 baseline model builds in CI; a parity test checks it against Python on every push.
+> **Status: phase 1 done.** The float baseline is reproduced on the real data, and both the official-size and a smaller model are converted to full-integer int8 TFLite (tables below). The ESP32-S3 firmware with the int8 baseline model builds in CI; a parity test checks it against Python on every push.
 
 ## Phase 1 plan
 
@@ -14,7 +14,7 @@ The model learns what a healthy machine sounds like from normal recordings only.
 | Smaller model + int8 TFLite conversion | done |
 | ESP32-S3 firmware (PlatformIO, TFLite Micro) built in CI | done |
 | Python ↔ TFLite Micro (host C++) score parity test | done |
-| Float vs int8 table: AUC, pAUC, model size, inference time | AUC, pAUC and size done; time after firmware |
+| Float vs int8 table: AUC, pAUC, model size, inference time | done (time estimated, not yet measured on a board) |
 
 ## Data
 
@@ -65,7 +65,7 @@ Two model sizes, each converted to a full-integer int8 TFLite model (int8 weight
 
 - int8 conversion costs almost nothing: the averages move by at most 0.12 points for the baseline and 1.4 points (an improvement) for the small model. Single runs differ by this much anyway, so the int8 models match their float versions within run-to-run noise.
 - The small model is 2.6× smaller. It keeps pump almost unchanged (−1.1 AUC) but loses 3.1–4.6 AUC on fan, mostly on fan id_02 and id_04.
-- Inference time per clip will be measured once the firmware runs; one 10-second clip gives 309 vectors.
+- Inference time is estimated below; one 10-second clip gives 309 vectors.
 - The firmware uses the **baseline** int8 model: it loses nothing to int8, is 3–4.6 AUC better than the small model on fan, and fits the ESP32-S3 easily (next section).
 
 ### Firmware
@@ -78,6 +78,19 @@ Two model sizes, each converted to a full-integer int8 TFLite model (int8 weight
 | pump | baseline int8, 311 KB | 642 KB of 3.2 MB (19 %) | 55 KB of 320 KB (17 %) |
 
 There is no microphone or on-device log-mel yet, so the firmware feeds deterministic test vectors; see `firmware/README.md`.
+
+### Estimated inference time (ESP32-S3, 240 MHz)
+
+Not measured yet: there is no board in this project so far. The firmware prints the real time per clip, and this table will be replaced by measurements.
+
+| Model | MACs / vector | Compute bound | Weights streamed from flash | Per 10 s clip |
+|---|---|---|---|---|
+| baseline int8 (311 KB) | 264,192 | 0.27 ms | 8–16 ms | ~0.08 s (compute) to 2.5–5 s (flash) |
+| small int8 (118 KB) | 91,136 | 0.09 ms | 3–6 ms | ~0.03 s (compute) to 0.9–1.9 s (flash) |
+
+- **Compute bound:** Espressif's [ESP-NN performance table](https://github.com/espressif/esp-nn/blob/8ffbc88d61f62e741ad18c2e84f2634d7ef16a59/docs/performance.md) gives 47,332 cycles on the ESP32-S3 for an int8 fully connected layer of 384 inputs × 512 outputs (196,608 MACs, one core, data in internal RAM), i.e. 0.24 cycles per MAC. Times MACs per vector, at 240 MHz.
+- **Flash bound:** the weights stay in flash and are larger than the 64 KB data cache, so each vector reads them again. Quad SPI flash at 80 MHz moves at most 40 MB/s; the range assumes 20–40 MB/s in practice. This is the likely limit for the baseline model.
+- Either way the baseline model scores a 10 s clip in less than 10 s, so it keeps up with the microphone. Running the 309 vectors as one batch per layer would read the weights once per clip instead of once per vector and bring the time close to the compute bound; that is a later optimization.
 
 ### Python ↔ TFLite Micro parity
 
