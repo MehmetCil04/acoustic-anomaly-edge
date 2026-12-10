@@ -65,6 +65,9 @@ jobs:
             model=firmware/models/${m}_baseline_int8.tflite
             python -m aae.parity --model "$model" --out "parity/$m"
             { echo "**$m**"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
-            firmware/host/parity "$model" "parity/$m" | tee -a "$GITHUB_STEP_SUMMARY"
+            echo '# single rounding (as TFLite Python): must be bit-exact' >> "$GITHUB_STEP_SUMMARY"
+            firmware/host/parity_single "$model" "parity/$m" 0 | tee -a "$GITHUB_STEP_SUMMARY"
+            echo '# TFLM default rounding (as on the device): outputs may differ by a few LSB' >> "$GITHUB_STEP_SUMMARY"
+            firmware/host/parity "$model" "parity/$m" 8 | tee -a "$GITHUB_STEP_SUMMARY"
             echo '```' >> "$GITHUB_STEP_SUMMARY"
           done
