@@ -4,17 +4,17 @@ Detecting abnormal machine sounds (fans and pumps) with a small autoencoder that
 
 The model learns what a healthy machine sounds like from normal recordings only. A sound it cannot reconstruct well gets a high anomaly score. This is the audio version of [esp32-edge-ai-predictive-maintenance](https://github.com/MehmetCil04/esp32-edge-ai-predictive-maintenance), which does the same with vibration data.
 
-> **Status: work in progress (phase 1).** The float baseline is reproduced on the real data (table below). The int8 TFLite model and the ESP32-S3 firmware are coming next.
+> **Status: work in progress (phase 1).** The float baseline is reproduced on the real data, and both the official-size and a smaller model are converted to full-integer int8 TFLite (tables below). The ESP32-S3 firmware is coming next.
 
 ## Phase 1 plan
 
 | Step | State |
 |---|---|
 | Reproduce the DCASE 2020 Task 2 baseline for fan and pump | done |
-| Smaller model + int8 TFLite conversion | to do |
+| Smaller model + int8 TFLite conversion | done |
 | ESP32-S3 firmware (PlatformIO, TFLite Micro) built in CI | to do |
 | Python ↔ TFLite Micro (host C++) score parity test | to do |
-| Float vs int8 table: AUC, pAUC, model size, inference time | to do |
+| Float vs int8 table: AUC, pAUC, model size, inference time | AUC, pAUC and size done; time after firmware |
 
 ## Data
 
@@ -34,10 +34,10 @@ The dataset is licensed **CC BY-NC-SA 4.0** (non-commercial, share-alike). It is
 
 Development set, AUC / pAUC in percent. "Official" is the mean of 10 runs from the [DCASE task page](https://dcase.community/challenge2020/task-unsupervised-detection-of-anomalous-sounds); "this repo" is one run of the `baseline` workflow (100 epochs, CPU, GitHub Actions run 48361826677). The official standard deviation across runs is 0.1–2.4 points per machine ID.
 
-| Machine | Official AUC | Official pAUC | This repo, float AUC | This repo, float pAUC | int8 |
-|---|---|---|---|---|---|
-| fan | 65.83 | 52.45 | 66.52 | 52.42 | pending |
-| pump | 72.89 | 59.99 | 73.06 | 60.35 | pending |
+| Machine | Official AUC | Official pAUC | This repo, float AUC | This repo, float pAUC |
+|---|---|---|---|---|
+| fan | 65.83 | 52.45 | 66.52 | 52.42 |
+| pump | 72.89 | 59.99 | 73.06 | 60.35 |
 
 Per machine ID:
 
@@ -54,13 +54,28 @@ Per machine ID:
 
 Training data: fan 3,675 clips (1,135,575 vectors), pump 3,349 clips (1,034,841 vectors). Training took 88 min (fan) and 81 min (pump) on a 2-core runner.
 
+### Float vs int8
+
+Two model sizes, each converted to a full-integer int8 TFLite model (int8 weights, activations, input and output), calibrated on 4,000 vectors from 200 training files. AUC / pAUC are averages over the four machine IDs. Runs 48393914418 (`baseline`) and 48393944055 (`small`), one training run each.
+
+| Model | Params | MACs / vector | int8 file | fan AUC float → int8 | fan pAUC float → int8 | pump AUC float → int8 | pump pAUC float → int8 |
+|---|---|---|---|---|---|---|---|
+| baseline (128×4, bottleneck 8) | 269,992 | 264,192 | 311 KB | 66.52 → 66.44 | 52.42 → 52.54 | 73.06 → 73.02 | 60.35 → 60.33 |
+| small (64×2, bottleneck 8) | 93,096 | 91,136 | 118 KB | 61.96 → 63.35 | 52.26 → 52.07 | 71.97 → 71.96 | 61.31 → 61.49 |
+
+- int8 conversion costs almost nothing: the averages move by at most 0.12 points for the baseline and 1.4 points (an improvement) for the small model. Single runs differ by this much anyway, so the int8 models match their float versions within run-to-run noise.
+- The small model is 2.6× smaller. It keeps pump almost unchanged (−1.1 AUC) but loses 3.1–4.6 AUC on fan, mostly on fan id_02 and id_04.
+- Inference time per clip will be measured once the firmware runs; one 10-second clip gives 309 vectors.
+
 ## Run it
 
 ```bash
 pip install -r requirements-train.txt      # TensorFlow is only needed for training
 scripts/download_dev_data.sh fan pump      # ~2.4 GB into data/
 python -m aae.train --machine fan
-python -m aae.evaluate --machine fan       # writes results/fan.json and results/fan.md
+python -m aae.evaluate --machine fan       # float results in results/
+python -m aae.quantize --machine fan       # int8 TFLite model; add --variant small for the small one
+python -m aae.evaluate --machine fan --int8
 pytest                                      # unit tests use small synthetic wav files
 ```
 
