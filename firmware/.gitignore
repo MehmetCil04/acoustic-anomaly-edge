@@ -1,2 +1,4 @@
 .pio/
 src/model_data.cpp
+host/.tflm/
+host/parity

@@ -71,3 +71,18 @@ def test_int8_conversion_tracks_float_model(fake_machine, tmp_path):
 
     res = evaluate(fake_machine, tflite_reconstructor(tfl), feat)
     assert 0.0 <= res["average"]["auc"] <= 1.0
+
+
+def test_parity_reference_files(tmp_path):
+    from pathlib import Path
+
+    from aae.parity import main as parity_main
+
+    model = Path(__file__).resolve().parents[1] / "firmware" / "models" / "fan_baseline_int8.tflite"
+    out = tmp_path / "fan"
+    parity_main(["--model", str(model), "--out", str(out), "--clips", "2", "--vectors", "4"])
+    assert (tmp_path / "fan.in.f32").stat().st_size == 2 * 4 * 640 * 4
+    assert (tmp_path / "fan.out.i8").stat().st_size == 2 * 4 * 640
+    lines = (tmp_path / "fan.txt").read_text().split("\n")
+    assert lines[0] == "2 4 640"
+    assert all(float(s) > 0 for s in lines[1:3])
