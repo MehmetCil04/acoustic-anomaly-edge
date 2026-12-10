@@ -16,3 +16,27 @@ jobs:
           cache: pip
       - run: pip install -r requirements-train.txt
       - run: pytest -v
+
+  firmware:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.platformio
+          key: pio-${{ hashFiles('firmware/platformio.ini') }}
+      - run: pip install platformio
+      - working-directory: firmware
+        run: pio run -e fan -e pump 2>&1 | tee build.log; test ${PIPESTATUS[0]} -eq 0
+      - name: Flash and RAM use
+        working-directory: firmware
+        run: |
+          {
+            echo '### Firmware size (ESP32-S3)'
+            echo '```'
+            grep -E '^(Processing|RAM:|Flash:)' build.log
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
