@@ -7,6 +7,10 @@
 // and every clip score with the Python TFLite reference. Exits non-zero if an
 // output differs by more than max_lsb (default 0: bit-exact) or a clip score
 // by more than 1e-4 relative. Also prints the model's operators.
+//
+// TFLM and the TFLite Python package do not round the int8 requantization
+// the same way, so outputs can differ by a few LSB while the scores agree to
+// about 1e-5; build.sh makes one build per rounding mode to show this.
 
 #include <cmath>
 #include <cstdio>
