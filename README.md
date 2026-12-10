@@ -4,7 +4,7 @@ Detecting abnormal machine sounds (fans and pumps) with a small autoencoder that
 
 The model learns what a healthy machine sounds like from normal recordings only. A sound it cannot reconstruct well gets a high anomaly score. This is the audio version of [esp32-edge-ai-predictive-maintenance](https://github.com/MehmetCil04/esp32-edge-ai-predictive-maintenance), which does the same with vibration data.
 
-> **Status: work in progress (phase 1).** The float baseline is reproduced on the real data, and both the official-size and a smaller model are converted to full-integer int8 TFLite (tables below). The ESP32-S3 firmware is coming next.
+> **Status: work in progress (phase 1).** The float baseline is reproduced on the real data, and both the official-size and a smaller model are converted to full-integer int8 TFLite (tables below). The ESP32-S3 firmware with the int8 baseline model builds in CI; the Python ↔ TFLite Micro parity test is next.
 
 ## Phase 1 plan
 
@@ -12,7 +12,7 @@ The model learns what a healthy machine sounds like from normal recordings only.
 |---|---|
 | Reproduce the DCASE 2020 Task 2 baseline for fan and pump | done |
 | Smaller model + int8 TFLite conversion | done |
-| ESP32-S3 firmware (PlatformIO, TFLite Micro) built in CI | to do |
+| ESP32-S3 firmware (PlatformIO, TFLite Micro) built in CI | done |
 | Python ↔ TFLite Micro (host C++) score parity test | to do |
 | Float vs int8 table: AUC, pAUC, model size, inference time | AUC, pAUC and size done; time after firmware |
 
@@ -66,6 +66,18 @@ Two model sizes, each converted to a full-integer int8 TFLite model (int8 weight
 - int8 conversion costs almost nothing: the averages move by at most 0.12 points for the baseline and 1.4 points (an improvement) for the small model. Single runs differ by this much anyway, so the int8 models match their float versions within run-to-run noise.
 - The small model is 2.6× smaller. It keeps pump almost unchanged (−1.1 AUC) but loses 3.1–4.6 AUC on fan, mostly on fan id_02 and id_04.
 - Inference time per clip will be measured once the firmware runs; one 10-second clip gives 309 vectors.
+- The firmware uses the **baseline** int8 model: it loses nothing to int8, is 3–4.6 AUC better than the small model on fan, and fits the ESP32-S3 easily (next section).
+
+### Firmware
+
+`firmware/` is a PlatformIO project for the ESP32-S3 (Arduino, TensorFlow Lite Micro) with one environment per machine type. It scores one clip of 309 vectors exactly like `aae/scoring.py` and prints the score and the inference time. The `ci` workflow builds both environments on every push:
+
+| Environment | Model | Flash used | Static RAM used |
+|---|---|---|---|
+| fan | baseline int8, 311 KB | 642 KB of 3.2 MB (19 %) | 55 KB of 320 KB (17 %) |
+| pump | baseline int8, 311 KB | 642 KB of 3.2 MB (19 %) | 55 KB of 320 KB (17 %) |
+
+There is no microphone or on-device log-mel yet, so the firmware feeds deterministic test vectors; see `firmware/README.md`.
 
 ## Run it
 
@@ -87,6 +99,7 @@ In GitHub Actions, the `baseline` workflow (run by hand) downloads the data, tra
 aae/            features, data lists, model, scoring, train and evaluate CLIs
 scripts/        dataset download
 tests/          unit tests on synthetic audio
+firmware/       ESP32-S3 PlatformIO project and the int8 models it embeds
 config.yaml     all parameters (identical to the official baseline.yaml)
 ```
 
