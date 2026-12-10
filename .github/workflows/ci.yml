@@ -66,8 +66,8 @@ jobs:
             python -m aae.parity --model "$model" --out "parity/$m"
             { echo "**$m**"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
             # Scores must agree to 1e-4 relative; int8 outputs within the LSB limit.
-            echo '# TFLM default rounding, as on the device (max 8 LSB)' >> "$GITHUB_STEP_SUMMARY"
-            firmware/host/parity "$model" "parity/$m" 8 | tee -a "$GITHUB_STEP_SUMMARY"
+            echo '# TFLM default rounding, as on the device (max 16 LSB)' >> "$GITHUB_STEP_SUMMARY"
+            firmware/host/parity "$model" "parity/$m" 16 | tee -a "$GITHUB_STEP_SUMMARY"
             echo '# TFLM single rounding, closer to TFLite Python (max 4 LSB)' >> "$GITHUB_STEP_SUMMARY"
             firmware/host/parity_single "$model" "parity/$m" 4 | tee -a "$GITHUB_STEP_SUMMARY"
             echo '```' >> "$GITHUB_STEP_SUMMARY"

@@ -24,8 +24,8 @@ dl=$tflm/tensorflow/lite/micro/tools/make/downloads
 #   parity         TFLM defaults (double rounding in requantization), as on
 #                  the ESP32-S3
 #   parity_single  -DTFLITE_SINGLE_ROUNDING=1, much closer to the TensorFlow
-#                  Lite Python package (0.09 % of outputs differ instead of
-#                  17 %, at most 2 LSB instead of 4)
+#                  Lite Python package: pump bit-exact, fan 0.09 % of outputs
+#                  differ by at most 2 LSB (default build: 17-23 %, up to 8)
 build() {  # <name> <gendir> <defines>
   make -C "$tflm" -f tensorflow/lite/micro/tools/make/Makefile -j"$(nproc)"     GENDIR="$2/" ADDITIONAL_DEFINES="$3" microlite > /dev/null
   # shellcheck disable=SC2086

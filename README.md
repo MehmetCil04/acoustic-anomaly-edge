@@ -4,7 +4,7 @@ Detecting abnormal machine sounds (fans and pumps) with a small autoencoder that
 
 The model learns what a healthy machine sounds like from normal recordings only. A sound it cannot reconstruct well gets a high anomaly score. This is the audio version of [esp32-edge-ai-predictive-maintenance](https://github.com/MehmetCil04/esp32-edge-ai-predictive-maintenance), which does the same with vibration data.
 
-> **Status: work in progress (phase 1).** The float baseline is reproduced on the real data, and both the official-size and a smaller model are converted to full-integer int8 TFLite (tables below). The ESP32-S3 firmware with the int8 baseline model builds in CI; the Python ↔ TFLite Micro parity test is next.
+> **Status: work in progress (phase 1).** The float baseline is reproduced on the real data, and both the official-size and a smaller model are converted to full-integer int8 TFLite (tables below). The ESP32-S3 firmware with the int8 baseline model builds in CI; a parity test checks it against Python on every push.
 
 ## Phase 1 plan
 
@@ -13,7 +13,7 @@ The model learns what a healthy machine sounds like from normal recordings only.
 | Reproduce the DCASE 2020 Task 2 baseline for fan and pump | done |
 | Smaller model + int8 TFLite conversion | done |
 | ESP32-S3 firmware (PlatformIO, TFLite Micro) built in CI | done |
-| Python ↔ TFLite Micro (host C++) score parity test | to do |
+| Python ↔ TFLite Micro (host C++) score parity test | done |
 | Float vs int8 table: AUC, pAUC, model size, inference time | AUC, pAUC and size done; time after firmware |
 
 ## Data
@@ -79,6 +79,21 @@ Two model sizes, each converted to a full-integer int8 TFLite model (int8 weight
 
 There is no microphone or on-device log-mel yet, so the firmware feeds deterministic test vectors; see `firmware/README.md`.
 
+### Python ↔ TFLite Micro parity
+
+The firmware's scoring code (`firmware/src/scorer.cpp`) is also built for Linux against TensorFlow Lite Micro (pinned commit, reference kernels) and run on 3 clips × 309 vectors drawn across the model's input range. `aae.parity` computes the same with the TFLite Python interpreter. The `parity` job in `ci` compares every int8 output and every clip score:
+
+| Model | TFLM build | Outputs that differ | Largest difference | Largest score difference (relative) |
+|---|---|---|---|---|
+| fan | default rounding (as on the device) | 16.6 % | 4 LSB | 4.5e-5 |
+| fan | single rounding | 0.09 % | 2 LSB | 2.2e-6 |
+| pump | default rounding (as on the device) | 22.6 % | 8 LSB | 3.5e-5 |
+| pump | single rounding | 0 (bit-exact) | 0 | 1.3e-7 |
+
+TFLM rounds the int8 requantization differently from the TFLite Python package by default; built with `TFLITE_SINGLE_ROUNDING` it matches it (pump bit for bit). With the device's rounding the clip scores still agree to within 5e-5, far below anything that changes the AUC. The test fails if a score differs by more than 1e-4 or an output by more than 16 LSB (default) / 4 LSB (single rounding). The model uses only `FULLY_CONNECTED` (10 layers, ReLU fused) and 17 KB of tensor arena.
+
+The ESP32-S3 build uses Espressif's optimized ESP-NN kernels, which this host test does not cover; checking them needs a board.
+
 ## Run it
 
 ```bash
@@ -99,7 +114,7 @@ In GitHub Actions, the `baseline` workflow (run by hand) downloads the data, tra
 aae/            features, data lists, model, scoring, train and evaluate CLIs
 scripts/        dataset download
 tests/          unit tests on synthetic audio
-firmware/       ESP32-S3 PlatformIO project and the int8 models it embeds
+firmware/       ESP32-S3 PlatformIO project, the int8 models it embeds, host parity test
 config.yaml     all parameters (identical to the official baseline.yaml)
 ```
 
