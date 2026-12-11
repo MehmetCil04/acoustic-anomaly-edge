@@ -28,6 +28,10 @@ namespace {
 constexpr size_t kArenaSize = 32 * 1024;
 alignas(16) uint8_t g_arena[kArenaSize];
 aae::LogMel g_frontend;
+// The interpreter (a function-local static in scorer.cpp) reads the model
+// until it is destroyed at exit, so the model must outlive it: a global
+// created before main is destroyed after that static.
+std::vector<uint64_t> g_model;
 
 struct ClipScore {
   double sum = 0.0;
@@ -81,8 +85,8 @@ int main(int argc, char** argv) {
   size_t n;
   while ((n = std::fread(buf, 1, sizeof(buf), f)) > 0) raw.insert(raw.end(), buf, buf + n);
   std::fclose(f);
-  std::vector<uint64_t> model((raw.size() + 7) / 8 + 2);
-  uint8_t* aligned = reinterpret_cast<uint8_t*>(model.data());
+  g_model.resize((raw.size() + 7) / 8 + 2);
+  uint8_t* aligned = reinterpret_cast<uint8_t*>(g_model.data());
   aligned += (16 - reinterpret_cast<uintptr_t>(aligned) % 16) % 16;
   std::copy(raw.begin(), raw.end(), aligned);
 

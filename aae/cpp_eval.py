@@ -50,7 +50,9 @@ class CppScorer:
 
     def close(self):
         self.proc.stdin.close()
-        self.proc.wait(timeout=30)
+        code = self.proc.wait(timeout=30)
+        if code != 0:
+            raise RuntimeError(f"score exited with code {code}")
 
 
 def evaluate(machine_dir, score, max_fpr=0.1, log=print):

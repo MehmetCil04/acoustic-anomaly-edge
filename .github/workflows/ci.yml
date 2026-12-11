@@ -83,6 +83,7 @@ jobs:
           y = 0.3 * np.sin(2 * np.pi * 440 * t) + 0.05 * np.random.default_rng(0).standard_normal(len(t))
           wavfile.write("clip.wav", 16000, (y * 32767).astype(np.int16))
           EOF
+          set -o pipefail
           for m in fan pump; do firmware/host/score firmware/models/${m}_baseline_int8.tflite clip.wav | tee out.txt; grep -qP '^[0-9.e+-]+\t309\t' out.txt; done
 
   demo-smoke:
