@@ -81,12 +81,14 @@ Two model sizes, each converted to a full-integer int8 TFLite model (int8 weight
 
 ### Firmware
 
-`firmware/` is a PlatformIO project for the ESP32-S3 (Arduino, TensorFlow Lite Micro) with one environment per machine type. It streams 10 s of 16 kHz audio in 512-sample blocks through the log-mel front end, feeds every finished vector straight into the int8 model and prints the clip score and the time spent in the front end and in the model. The `ci` workflow builds both environments on every push. Sizes at the end of phase 1 (before the front end):
+`firmware/` is a PlatformIO project for the ESP32-S3 (Arduino, TensorFlow Lite Micro) with one environment per machine type. It streams 10 s of 16 kHz audio in 512-sample blocks through the log-mel front end, feeds every finished vector straight into the int8 model and prints the clip score and the time spent in the front end and in the model. The `ci` workflow builds both environments on every push (run 48859529207):
 
 | Environment | Model | Flash used | Static RAM used |
 |---|---|---|---|
-| fan | baseline int8, 311 KB | 642 KB of 3.2 MB (19 %) | 55 KB of 320 KB (17 %) |
-| pump | baseline int8, 311 KB | 642 KB of 3.2 MB (19 %) | 55 KB of 320 KB (17 %) |
+| fan | baseline int8, 311 KB | 655 KB of 3.2 MB (19.6 %) | 91 KB of 320 KB (27.9 %) |
+| pump | baseline int8, 311 KB | 655 KB of 3.2 MB (19.6 %) | 91 KB of 320 KB (27.9 %) |
+
+The log-mel front end added 13 KB of flash and 36 KB of RAM (phase 1, model only: 642 KB and 55 KB).
 
 There is no microphone in this project, so the firmware generates a synthetic test signal (a hum with harmonics plus noise); with a microphone, the I2S samples go into the same `push_pcm16()` call. See `firmware/README.md`.
 
