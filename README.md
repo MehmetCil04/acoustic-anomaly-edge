@@ -170,8 +170,10 @@ These are the honest numbers of the official baseline model: good enough to show
 `demo/` packs `firmware/host/score` and a small MQTT publisher into a container that plays DCASE test clips, normal and anomalous in random order, one every 10 s. Each clip is one message on `edge/<device>/anomaly`:
 
 ```json
-{"score": 10.53, "threshold": 10.08, "anomaly": 1, "fault": "anomaly", "clip": "anomaly_id_02_00000012.wav", "ts": 1765480000}
+{"score": 33.46361, "threshold": 10.081894, "anomaly": 1, "fault": "none", "clip": "normal_id_00_00000002.wav", "ts": 1797017536}
 ```
+
+(A message from the smoke test: its synthetic "normal" clip is a pure hum, nothing like a fan, so the model rightly flags it.)
 
 This is the contract of the edge-AI device in [esp32-edge-ai-predictive-maintenance](https://github.com/MehmetCil04/esp32-edge-ai-predictive-maintenance), which the gateway's Telegraf already reads, so the gateway needs no change. `fault` is the ground truth from the file name; Grafana shows it next to the model's decision. The score comes from the C++ code; Python only carries it to MQTT.
 

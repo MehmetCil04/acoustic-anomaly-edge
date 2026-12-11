@@ -54,6 +54,28 @@ echo "== gateway stack (Mosquitto, InfluxDB, Telegraf) at $GATEWAY_SHA"
 git init -q "$gw"
 git -C "$gw" fetch -q --depth 1 https://github.com/MehmetCil04/modbus-mqtt-gateway.git "$GATEWAY_SHA"
 git -C "$gw" checkout -q FETCH_HEAD
+# The gateway's Telegraf also reads the public broker test.mosquitto.org (its
+# Wokwi device); when that broker is unreachable Telegraf stops altogether.
+# This throwaway copy drops that one input so the test depends on no
+# outside service; everything else in telegraf.conf stays as it is.
+python3 - "$gw/cloud/telegraf.conf" <<'EOF'
+import re, sys
+path = sys.argv[1]
+text = open(path).read()
+blocks = re.split(r"(?m)^(?=\[\[)", text)
+keep, skip = [], False
+for b in blocks:
+    if b.startswith("[[inputs.mqtt_consumer]]"):
+        skip = "test.mosquitto.org" in b
+    elif not b.startswith("[[inputs.mqtt_consumer.topic_parsing]]"):
+        skip = False
+    if not skip:
+        keep.append(b)
+out = "".join(keep)
+assert "test.mosquitto.org" not in out and "edge/+/anomaly" in out
+open(path, "w").write(out)
+print("telegraf.conf: public-broker input removed for the test")
+EOF
 docker compose -p "$project" -f "$gw/cloud/docker-compose.yml" up -d mosquitto influxdb telegraf
 
 echo "== acoustic edge device"
