@@ -4,17 +4,28 @@ Detecting abnormal machine sounds (fans and pumps) with a small autoencoder that
 
 The model learns what a healthy machine sounds like from normal recordings only. A sound it cannot reconstruct well gets a high anomaly score. This is the audio version of [esp32-edge-ai-predictive-maintenance](https://github.com/MehmetCil04/esp32-edge-ai-predictive-maintenance), which does the same with vibration data.
 
-> **Status: phase 1 done.** The float baseline is reproduced on the real data, and both the official-size and a smaller model are converted to full-integer int8 TFLite (tables below). The ESP32-S3 firmware with the int8 baseline model builds in CI; a parity test checks it against Python on every push.
+> **Status: phase 2 done.** The whole pipeline, from audio samples to anomaly score, is C++ code that the ESP32-S3 firmware and the host tests share. On the real test set it gives the same AUC as the Python pipeline (fan 66.45 vs 66.44, pump 73.02 vs 73.02). A container runs the same code on recorded clips and publishes the scores over MQTT into the [modbus-mqtt-gateway](https://github.com/MehmetCil04/modbus-mqtt-gateway) stack, so they show up in its Grafana. There is no board in this project; everything is checked in CI on a PC.
 
-## Phase 1 plan
+```
+ wav / I2S samples ──► log-mel front end ──► int8 autoencoder ──► clip score ──► MQTT edge/<device>/anomaly
+ 16 kHz, 512-sample    firmware/src/logmel.cpp   firmware/src/scorer.cpp           │
+ blocks                (= librosa, checked)      (TensorFlow Lite Micro)           ▼
+                                                                       Telegraf → InfluxDB → Grafana
+                                                                       (modbus-mqtt-gateway)
+```
 
-| Step | State |
-|---|---|
-| Reproduce the DCASE 2020 Task 2 baseline for fan and pump | done |
-| Smaller model + int8 TFLite conversion | done |
-| ESP32-S3 firmware (PlatformIO, TFLite Micro) built in CI | done |
-| Python ↔ TFLite Micro (host C++) score parity test | done |
-| Float vs int8 table: AUC, pAUC, model size, inference time | done (time estimated, not yet measured on a board) |
+## Plan
+
+| Phase | Step | State |
+|---|---|---|
+| 1 | Reproduce the DCASE 2020 Task 2 baseline for fan and pump | done |
+| 1 | Smaller model + int8 TFLite conversion | done |
+| 1 | ESP32-S3 firmware (PlatformIO, TFLite Micro) built in CI | done |
+| 1 | Python ↔ TFLite Micro (host C++) score parity test | done |
+| 1 | Float vs int8 table: AUC, pAUC, model size, inference time | done (time estimated, no board) |
+| 2 | Log-mel front end in C++, shared by firmware and host, checked against librosa | done |
+| 2 | AUC of the device pipeline (C++ front end + TFLM int8) on the full test set | done |
+| 2 | Demo: clip scores over MQTT into the modbus-mqtt-gateway stack, smoke-tested in CI | done |
 
 ## Data
 
@@ -70,14 +81,16 @@ Two model sizes, each converted to a full-integer int8 TFLite model (int8 weight
 
 ### Firmware
 
-`firmware/` is a PlatformIO project for the ESP32-S3 (Arduino, TensorFlow Lite Micro) with one environment per machine type. It scores one clip of 309 vectors exactly like `aae/scoring.py` and prints the score and the inference time. The `ci` workflow builds both environments on every push:
+`firmware/` is a PlatformIO project for the ESP32-S3 (Arduino, TensorFlow Lite Micro) with one environment per machine type. It streams 10 s of 16 kHz audio in 512-sample blocks through the log-mel front end, feeds every finished vector straight into the int8 model and prints the clip score and the time spent in the front end and in the model. The `ci` workflow builds both environments on every push (run 48859529207):
 
 | Environment | Model | Flash used | Static RAM used |
 |---|---|---|---|
-| fan | baseline int8, 311 KB | 642 KB of 3.2 MB (19 %) | 55 KB of 320 KB (17 %) |
-| pump | baseline int8, 311 KB | 642 KB of 3.2 MB (19 %) | 55 KB of 320 KB (17 %) |
+| fan | baseline int8, 311 KB | 655 KB of 3.2 MB (19.6 %) | 91 KB of 320 KB (27.9 %) |
+| pump | baseline int8, 311 KB | 655 KB of 3.2 MB (19.6 %) | 91 KB of 320 KB (27.9 %) |
 
-There is no microphone or on-device log-mel yet, so the firmware feeds deterministic test vectors; see `firmware/README.md`.
+The log-mel front end added 13 KB of flash and 36 KB of RAM (phase 1, model only: 642 KB and 55 KB).
+
+There is no microphone in this project, so the firmware generates a synthetic test signal (a hum with harmonics plus noise); with a microphone, the I2S samples go into the same `push_pcm16()` call. See `firmware/README.md`.
 
 ### Estimated inference time (ESP32-S3, 240 MHz)
 
@@ -107,6 +120,76 @@ TFLM rounds the int8 requantization differently from the TFLite Python package b
 
 The ESP32-S3 build uses Espressif's optimized ESP-NN kernels, which this host test does not cover; checking them needs a board.
 
+## Phase 2: the whole pipeline on the device
+
+### Log-mel front end in C++
+
+`firmware/src/logmel.cpp` computes the baseline features the way `librosa.feature.melspectrogram` does with the parameters above and librosa's defaults: periodic Hann window, frames centred with n_fft / 2 zeros of padding at both ends of the clip, Slaney mel scale and area normalization, then `10 · log10(mel + ε)` and five frames per vector. It works on a stream of samples with fixed buffers (about 37 KB, no heap), so the device never stores a clip or a vector: each finished vector goes straight into the model. The FFT is a plain radix-2 FFT in float32 (the ESP32-S3 has a single-precision FPU), the same code on the device and on a PC.
+
+`firmware/host/frontend` builds it for Linux. `tests/test_frontend.py` (in `ci`) and `aae.frontend_check` compare it with librosa:
+
+| Input | Largest difference per value | Notes |
+|---|---|---|
+| Mel filter bank | 0 (bit-identical float32 weights) | |
+| Synthetic noise, quiet / loud / clipped, odd lengths | ≤ 1.1e-5 dB | |
+| Pure tone and chirp | ≤ 1e-4 dB within 60 dB of the frame's strongest band; up to 0.42 dB below 90 dB | float32 FFT rounding floor; such bands exist only in synthetic tones and lie under the noise floor of 16-bit audio |
+| 200 real fan clips, 200 real pump clips | 5.3e-5 dB (fan), 3.8e-5 dB (pump) | `device-eval` workflow, run 48856795393 |
+
+librosa does its FFT in float64, so the values are close, not identical. The tests allow 1e-3 dB for values within 60 dB of their vector's maximum and 0.5 dB for all values.
+
+### Test-set AUC of the device pipeline
+
+`firmware/host/score` runs wav → `logmel.cpp` → `scorer.cpp` (TensorFlow Lite Micro, default rounding as on the device) → clip score: the device's code end to end. The `device-eval` workflow scores every test clip with it (`aae.cpp_eval`) and, with the same committed int8 model, with the Python pipeline (librosa + TFLite interpreter). Run 48856795393:
+
+| Machine ID | AUC, device pipeline | AUC, Python int8 | ΔAUC | pAUC, device pipeline | pAUC, Python int8 | ΔpAUC |
+|---|---|---|---|---|---|---|
+| fan id_00 | 54.93 | 54.94 | −0.01 | 49.42 | 49.42 | 0.00 |
+| fan id_02 | 74.59 | 74.56 | +0.03 | 54.96 | 54.99 | −0.03 |
+| fan id_04 | 63.08 | 63.07 | +0.01 | 53.48 | 53.49 | −0.01 |
+| fan id_06 | 73.21 | 73.20 | +0.01 | 52.25 | 52.27 | −0.02 |
+| **fan average** | **66.45** | **66.44** | **+0.01** | **52.53** | **52.54** | **−0.01** |
+| pump id_00 | 67.57 | 67.58 | −0.01 | 58.01 | 58.01 | 0.00 |
+| pump id_02 | 61.57 | 61.53 | +0.04 | 59.03 | 59.03 | 0.00 |
+| pump id_04 | 87.35 | 87.36 | −0.01 | 64.37 | 64.37 | 0.00 |
+| pump id_06 | 75.61 | 75.61 | 0.00 | 59.91 | 59.91 | 0.00 |
+| **pump average** | **73.02** | **73.02** | **0.00** | **60.33** | **60.33** | **0.00** |
+
+The device pipeline loses nothing: every difference is 0.04 points or less, and the Python int8 averages are the phase 1 numbers.
+
+### Alarm threshold
+
+AUC needs no threshold, but a device that raises an alarm does. `aae.cpp_eval` scores all training clips (normal sound only) with the device pipeline and takes the 90th percentile of their scores, the same idea as the later DCASE baselines. The values are in `demo/thresholds.json`:
+
+| Machine | Threshold | Test anomalies above it | Test normal clips above it (false alarms) |
+|---|---|---|---|
+| fan | 10.08 | 28.3 % of 1,475 | 16.8 % of 400 |
+| pump | 11.31 | 58.6 % of 456 | 19.8 % of 400 |
+
+These are the honest numbers of the official baseline model: good enough to show the pipeline, not to guard a real machine. A better model (for example per-machine-ID models or the later DCASE architectures) drops into the same pipeline; that is outside this project.
+
+### Demo: scores in the gateway's Grafana
+
+`demo/` packs `firmware/host/score` and a small MQTT publisher into a container that plays DCASE test clips, normal and anomalous in random order, one every 10 s. Each clip is one message on `edge/<device>/anomaly`:
+
+```json
+{"score": 33.46361, "threshold": 10.081894, "anomaly": 1, "fault": "none", "clip": "normal_id_00_00000002.wav", "ts": 1797017536}
+```
+
+(A message from the smoke test: its synthetic "normal" clip is a pure hum, nothing like a fan, so the model rightly flags it.)
+
+This is the contract of the edge-AI device in [esp32-edge-ai-predictive-maintenance](https://github.com/MehmetCil04/esp32-edge-ai-predictive-maintenance), which the gateway's Telegraf already reads, so the gateway needs no change. `fault` is the ground truth from the file name; Grafana shows it next to the model's decision. The score comes from the C++ code; Python only carries it to MQTT.
+
+```bash
+# 1) the gateway stack
+git clone https://github.com/MehmetCil04/modbus-mqtt-gateway
+(cd modbus-mqtt-gateway/cloud && docker compose up -d --build)
+# 2) the data, then the acoustic device (from this repository)
+scripts/download_dev_data.sh fan
+docker compose -f demo/compose.yml up -d --build
+```
+
+Grafana at http://localhost:3000 (admin / admin) shows device `acoustic-fan` on the edge-AI panels. `MACHINE=pump` plays pump clips. `demo/smoke.sh` runs the whole path in CI without the data: synthetic clips → container → MQTT → the gateway's Mosquitto, Telegraf and InfluxDB (pinned commit) → a query that must find the scores.
+
 ## Run it
 
 ```bash
@@ -119,7 +202,15 @@ python -m aae.evaluate --machine fan --int8
 pytest                                      # unit tests use small synthetic wav files
 ```
 
-In GitHub Actions, the `baseline` workflow (run by hand) downloads the data, trains and evaluates both machine types and attaches the models and results as artifacts. The `ci` workflow runs the tests on every push.
+In GitHub Actions, the `baseline` workflow (run by hand) downloads the data, trains and evaluates both machine types and attaches the models and results as artifacts. `device-eval` (by hand) measures the device pipeline on the real test set and writes the thresholds. The `ci` workflow runs the tests, the firmware build, the parity checks and the demo smoke test on every push.
+
+Device pipeline on a PC (Linux, or the `gcc` Docker image):
+
+```bash
+firmware/host/build.sh                                   # TensorFlow Lite Micro + parity + score
+firmware/host/score firmware/models/fan_baseline_int8.tflite clip.wav
+python -m aae.cpp_eval --machine fan --model firmware/models/fan_baseline_int8.tflite
+```
 
 ## Layout
 
@@ -127,7 +218,9 @@ In GitHub Actions, the `baseline` workflow (run by hand) downloads the data, tra
 aae/            features, data lists, model, scoring, train and evaluate CLIs
 scripts/        dataset download
 tests/          unit tests on synthetic audio
-firmware/       ESP32-S3 PlatformIO project, the int8 models it embeds, host parity test
+firmware/       ESP32-S3 PlatformIO project (src/: front end, scorer, main), the int8 models it embeds,
+                host/: Linux builds of the same code (frontend, score, parity)
+demo/           MQTT demo container, compose file for the gateway stack, smoke test
 config.yaml     all parameters (identical to the official baseline.yaml)
 ```
 

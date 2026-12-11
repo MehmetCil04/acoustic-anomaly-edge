@@ -20,7 +20,8 @@ fi
 
 dl=$tflm/tensorflow/lite/micro/tools/make/downloads
 
-# Two builds of the library and the parity program:
+# Two builds of the library and the parity program (plus the device pipeline
+# tool `score`, default rounding only):
 #   parity         TFLM defaults (double rounding in requantization), as on
 #                  the ESP32-S3
 #   parity_single  -DTFLITE_SINGLE_ROUNDING=1, much closer to the TensorFlow
@@ -31,6 +32,14 @@ build() {  # <name> <gendir> <defines>
   # shellcheck disable=SC2086
   g++ -std=c++17 -O2 -DTF_LITE_STATIC_MEMORY -DAAE_TFLM_NO_ERROR_REPORTER $3     -I"$tflm" -I"$dl/flatbuffers/include" -I"$dl/gemmlowp" -I"$dl/ruy"     "$here/parity.cpp" "$here/../src/scorer.cpp" "$tflm/$2/lib/libtensorflow-microlite.a"     -o "$here/$1"
 }
-build parity gen/aae_default ""
-build parity_single gen/aae_single "-DTFLITE_SINGLE_ROUNDING=1"
-echo "built parity and parity_single against tflite-micro $TFLM_SHA"
+# AAE_SCORE_ONLY=1 (demo image): only the default library and `score`.
+if [ "${AAE_SCORE_ONLY:-0}" = 1 ]; then
+  make -C "$tflm" -f tensorflow/lite/micro/tools/make/Makefile -j"$(nproc)" GENDIR="gen/aae_default/" microlite > /dev/null
+else
+  build parity gen/aae_default ""
+  build parity_single gen/aae_single "-DTFLITE_SINGLE_ROUNDING=1"
+fi
+
+# score: wav -> log-mel -> TFLM -> clip score, the whole device pipeline.
+g++ -std=c++17 -O2 -DTF_LITE_STATIC_MEMORY -DAAE_TFLM_NO_ERROR_REPORTER   -I"$tflm" -I"$dl/flatbuffers/include" -I"$dl/gemmlowp" -I"$dl/ruy"   "$here/score.cpp" "$here/../src/scorer.cpp" "$here/../src/logmel.cpp"   "$tflm/gen/aae_default/lib/libtensorflow-microlite.a" -static-libstdc++ -static-libgcc -o "$here/score"
+echo "built host tools against tflite-micro $TFLM_SHA"

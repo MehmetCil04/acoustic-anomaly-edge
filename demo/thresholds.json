@@ -1,0 +1,14 @@
+{
+ "fan": {
+  "quantile": 0.9,
+  "value": 10.08189374,
+  "train_files": 3675,
+  "train_score_mean": 9.085464221619047
+ },
+ "pump": {
+  "quantile": 0.9,
+  "value": 11.308717040000001,
+  "train_files": 3349,
+  "train_score_mean": 9.927224014953717
+ }
+}

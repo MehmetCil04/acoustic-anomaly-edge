@@ -1,0 +1,37 @@
+# Acoustic edge device next to the modbus-mqtt-gateway stack.
+#
+# 1) Start the gateway (https://github.com/MehmetCil04/modbus-mqtt-gateway):
+#      cd modbus-mqtt-gateway/cloud && docker compose up -d --build
+# 2) Download the DCASE 2020 Task 2 data here: scripts/download_dev_data.sh fan
+# 3) From this repository's root:
+#      docker compose -f demo/compose.yml up -d --build
+#
+# The device plays the fan test clips (normal and anomalous, shuffled) one
+# every 10 s and publishes edge/acoustic-fan/anomaly. The gateway's Telegraf
+# already subscribes to edge/+/anomaly, so the score appears in Grafana
+# (http://localhost:3000) on the edge-AI panels as device "acoustic-fan".
+#
+# GATEWAY_NETWORK: the gateway's compose network (default cloud_default,
+# from the folder name "cloud"). DCASE_DIR: where the data was unpacked.
+
+services:
+  acoustic-edge:
+    build:
+      context: ..
+      dockerfile: demo/Dockerfile
+    container_name: gw-acoustic-edge
+    environment:
+      MQTT_HOST: mosquitto
+      MQTT_PORT: "1883"
+      MACHINE: ${MACHINE:-fan}
+      CLIP_EVERY_S: ${CLIP_EVERY_S:-10}
+      THRESHOLD: ${THRESHOLD:-}  # empty: demo/thresholds.json
+    volumes:
+      - ${DCASE_DIR:-../data/dev_data}/${MACHINE:-fan}/test:/clips:ro
+    networks: [gateway]
+    restart: unless-stopped
+
+networks:
+  gateway:
+    external: true
+    name: ${GATEWAY_NETWORK:-cloud_default}

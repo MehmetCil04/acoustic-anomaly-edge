@@ -15,6 +15,8 @@ jobs:
           python-version: "3.12"
           cache: pip
       - run: pip install -r requirements-train.txt
+      # Host build of the firmware's log-mel front end, for tests/test_frontend.py.
+      - run: g++ -std=c++17 -O2 -Wall -Wextra -Werror -Ifirmware/src firmware/host/frontend.cpp firmware/src/logmel.cpp -o firmware/host/frontend
       - run: pytest -v
 
   firmware:
@@ -72,3 +74,26 @@ jobs:
             firmware/host/parity_single "$model" "parity/$m" 4 | tee -a "$GITHUB_STEP_SUMMARY"
             echo '```' >> "$GITHUB_STEP_SUMMARY"
           done
+      - name: Whole device pipeline on a generated clip (wav -> log-mel -> TFLM -> score)
+        run: |
+          python - <<'EOF'
+          import numpy as np
+          from scipy.io import wavfile
+          t = np.arange(160000) / 16000
+          y = 0.3 * np.sin(2 * np.pi * 440 * t) + 0.05 * np.random.default_rng(0).standard_normal(len(t))
+          wavfile.write("clip.wav", 16000, (y * 32767).astype(np.int16))
+          EOF
+          set -o pipefail
+          for m in fan pump; do firmware/host/score firmware/models/${m}_baseline_int8.tflite clip.wav | tee out.txt; grep -qP '^[0-9.e+-]+\t309\t' out.txt; done
+
+  demo-smoke:
+    # synthetic clips -> demo container (C++ pipeline) -> MQTT -> the
+    # modbus-mqtt-gateway's Mosquitto, Telegraf and InfluxDB -> query.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install numpy scipy
+      - run: demo/smoke.sh

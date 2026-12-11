@@ -1,0 +1,97 @@
+name: device-eval
+
+# The device pipeline on the real DCASE 2020 Task 2 test set: the firmware's
+# C++ log-mel front end + the committed int8 model on TensorFlow Lite Micro
+# (firmware/host/score), against the Python pipeline (librosa + TFLite) with
+# the same model. Also measures the front end difference in dB on real clips
+# and derives the demo's alarm threshold from the training clips.
+# Started by hand (it needs the ~2.4 GB dataset, cached by train-eval), and
+# once whenever this file changes.
+on:
+  workflow_dispatch:
+  push:
+    paths: [.github/workflows/device-eval.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  eval:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix:
+        machine: [fan, pump]
+    env:
+      M: ${{ matrix.machine }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements-train.txt
+
+      - name: Cache the dataset zip
+        uses: actions/cache@v4
+        with:
+          path: data/zips/dev_data_${{ matrix.machine }}.zip
+          key: dcase2020-dev-${{ matrix.machine }}-v1
+      - run: scripts/download_dev_data.sh "$M"
+
+      - uses: actions/cache@v4
+        with:
+          path: firmware/host/.tflm
+          key: tflm-${{ hashFiles('firmware/host/build.sh') }}
+      - run: firmware/host/build.sh
+      - run: g++ -std=c++17 -O2 -Ifirmware/src firmware/host/frontend.cpp firmware/src/logmel.cpp -o firmware/host/frontend
+
+      - name: Front end vs librosa on 200 real test clips
+        run: python -m aae.frontend_check --dir "data/dev_data/$M/test" --limit 200 | tee frontend.txt
+
+      - name: Python pipeline (librosa + TFLite int8) with the firmware's model
+        run: |
+          mkdir -p models
+          cp "firmware/models/${M}_baseline_int8.tflite" "models/model_${M}_baseline_int8.tflite"
+          python -m aae.evaluate --machine "$M" --variant baseline --int8
+
+      - name: Device pipeline (C++ log-mel + TFLM int8)
+        run: python -m aae.cpp_eval --machine "$M" --model "firmware/models/${M}_baseline_int8.tflite" --compare "results/${M}_baseline_int8.json"
+
+      - run: |
+          {
+            echo "### $M: front end vs librosa"; echo '```'; cat frontend.txt; echo '```'
+            cat "results/${M}_cpp.md"
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: device-eval-${{ matrix.machine }}
+          path: |
+            results/
+            frontend.txt
+
+  thresholds:
+    needs: eval
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: device-eval-*
+          path: eval
+      - name: demo/thresholds.json
+        run: |
+          python3 - <<'EOF'
+          import json, pathlib
+          out = {}
+          for p in sorted(pathlib.Path("eval").glob("*/results/*_cpp.json")):
+              r = json.loads(p.read_text())
+              out[r["machine"]] = r["threshold"]
+          pathlib.Path("thresholds.json").write_text(json.dumps(out, indent=1) + "\n")
+          print(json.dumps(out, indent=1))
+          EOF
+          { echo '### demo/thresholds.json'; echo '```json'; cat thresholds.json; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: thresholds
+          path: thresholds.json
