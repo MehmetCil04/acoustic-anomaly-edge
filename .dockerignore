@@ -1,0 +1,15 @@
+# Only firmware/, demo/ and the models go into the demo image.
+.git
+.agent
+data
+runs
+models
+results
+parity
+firmware/host/.tflm
+firmware/host/frontend
+firmware/host/parity
+firmware/host/parity_single
+firmware/host/score
+firmware/.pio
+**/__pycache__
