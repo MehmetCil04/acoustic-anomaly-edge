@@ -2,7 +2,7 @@
 
 Detecting abnormal machine sounds (fans and pumps) with a small autoencoder that is meant to run on a microcontroller.
 
-The model learns what a healthy machine sounds like from normal recordings only. A sound it cannot reconstruct well gets a high anomaly score. This is the audio version of [esp32-edge-ai-predictive-maintenance](https://github.com/MehmetCil04/esp32-edge-ai-predictive-maintenance), which does the same with vibration data.
+The model learns what a healthy machine sounds like from normal recordings only. A sound it cannot reconstruct well gets a high anomaly score. This is the audio version of [esp32-edge-ai-predictive-maintenance](https://github.com/MehmetCil04/esp32-edge-ai-predictive-maintenance), which does the same with motor current data.
 
 > **Status: phase 2 done.** The whole pipeline, from audio samples to anomaly score, is C++ code that the ESP32-S3 firmware and the host tests share. On the real test set it gives the same AUC as the Python pipeline (fan 66.45 vs 66.44, pump 73.02 vs 73.02). A container runs the same code on recorded clips and publishes the scores over MQTT into the [modbus-mqtt-gateway](https://github.com/MehmetCil04/modbus-mqtt-gateway) stack, so they show up in its Grafana. There is no board in this project; everything is checked in CI on a PC.
 
